@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes as W
 from pathlib import Path
 from uuid import UUID
@@ -68,6 +69,7 @@ class Windows:
         self.free = _api("wtsapi32", "WTSFreeMemory", None, C.c_void_p)
         self.mci = _api("winmm", "mciSendStringW", W.DWORD, W.LPCWSTR, W.LPWSTR, W.UINT, W.HWND)
         self.boot = self._boot_id()
+        self.audio = ThreadPoolExecutor(max_workers=1, thread_name_prefix="gameover-audio")
 
     @staticmethod
     def _boot_id() -> str | None:
@@ -103,7 +105,11 @@ class Windows:
         try:
             # WTSINFOEX level 1 has an 8-byte aligned union. The first fields
             # within the union are the session ID, connect state, and flags.
-            if size.value < 20 or W.DWORD.from_address(pointer.value).value != 1:
+            if (
+                not pointer.value
+                or size.value < 20
+                or W.DWORD.from_address(pointer.value).value != 1
+            ):
                 return None
             flag = C.c_int32.from_address(pointer.value + 16).value
             return {0: True, 1: False}.get(flag)
@@ -111,16 +117,26 @@ class Windows:
             self.free(pointer)
 
     def play(self, path: Path) -> None:
-        self.stop_audio()
+        self.audio.submit(self._play, path)
+
+    def _play(self, path: Path) -> None:
+        self._stop_audio()
         code = self.mci(f'open "{path}" type mpegvideo alias gameover_cue', None, 0, None)
         if code == 0:
             code = self.mci("play gameover_cue from 0", None, 0, None)
         if code:
             LOG.warning("MP3 playback failed (MCI %s)", code)
-            self.stop_audio()
+            self._stop_audio()
+
+    def _stop_audio(self) -> None:
+        self.mci("close gameover_cue", None, 0, None)
 
     def stop_audio(self) -> None:
-        self.mci("close gameover_cue", None, 0, None)
+        self.audio.submit(self._stop_audio)
+
+    def close(self):
+        self.stop_audio()
+        self.audio.shutdown()
 
 
 def state_dir() -> Path:

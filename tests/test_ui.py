@@ -87,3 +87,21 @@ def test_deadline_passed_on_wake_without_waiting_for_lock_event(desktop):
     assert controller.timer.state.status == "expired_pending"
     system.lock.assert_called_once()
     system.play.assert_not_called()
+
+
+def test_pending_pin_lock_is_persisted_and_preserves_timer(desktop):
+    controller, system = desktop
+    controller.start(2)
+    deadline = controller.timer.state.deadline
+    for _ in range(5):
+        controller.auth.record_attempt(False)
+    assert controller.auth.lock_pending()
+    system.lock.assert_called_once()
+    assert not controller.overlay.isVisible()
+    controller.session_changed(True)
+    assert not controller.auth.lock_pending()
+    advance(system, 1000)
+    controller.session_changed(False)
+    assert controller.overlay.isVisible()
+    assert controller.timer.state.deadline == deadline
+    assert controller.overlay.frame.text == "01:59"

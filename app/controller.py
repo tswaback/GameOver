@@ -60,6 +60,7 @@ class Controller(QObject):
         self.auth = Auth(store, self.lock_for_pin)
         self.settings = store.load_settings()
         self.locked = system.is_locked() is True
+        self.pin_lock_due = self.auth.lock_pending()
         self.initializing = False
         self.shutting_down = False
         self.lock_retry_at = 0
@@ -98,12 +99,15 @@ class Controller(QObject):
         else:
             LOG.warning("WTS session notifications unavailable (%s)", ctypes.get_last_error())
             self.subscription_timer.start()
+        observed = self.system.is_locked()
+        if observed is not None and observed != self.locked:
+            self.session_changed(observed)
 
     def cleanup(self):
         if self.subscribed:
             self.system.unregister(self.hwnd)
         self.pool.waitForDone()
-        self.system.stop_audio()
+        self.system.close()
 
     def run_work(self, operation, callback):
         self.task_number += 1
@@ -133,8 +137,9 @@ class Controller(QObject):
         self.refresh()
 
     def lock_for_pin(self):
-        self.close_dialogs()
-        self.system.lock()
+        self.pin_lock_due = True
+        self.lock_retry_at = 0
+        self.refresh()
 
     def refresh(self):
         if self.shutting_down:
@@ -144,25 +149,28 @@ class Controller(QObject):
         try:
             left, cue = self.timer.tick(now)
             state = self.timer.state
-            if state.status == "expired_pending":
+            if cue:
+                self.system.play(ASSETS / "GameOver.mp3")
+            if state.status == "expired_pending" or self.pin_lock_due:
                 self.close_dialogs()
                 if self.locked or self.system.is_locked() is True:
                     self.locked = True
                     self.timer.confirm_lock()
+                    if self.pin_lock_due:
+                        self.auth.confirm_lock()
+                        self.pin_lock_due = False
                 else:
                     if now.ticks >= self.lock_retry_at:
                         self.system.lock()
                         self.lock_retry_at = now.ticks + 2000
                     self.tick_timer.start(250)
-                self.overlay.hide()
-                self.main.hide()
-                return
-            if state.status == "running":
+            if state.status == "running" and not self.tick_timer.isActive():
                 # Align with the next displayed second, the cue threshold, and zero.
                 self.tick_timer.start((left - 1) % 1000 + 1)
-            if cue and not self.locked:
-                self.system.play(ASSETS / "GameOver.mp3")
-            if state.status in ACTIVE:
+            if state.status == "expired_pending" or self.pin_lock_due:
+                self.overlay.hide()
+                self.main.hide()
+            elif state.status in ACTIVE:
                 self.main.hide()
                 frame = display(left, state.duration, state.status == "paused")
                 view = (frame, self.settings.font_size)
@@ -208,7 +216,11 @@ class Controller(QObject):
         self.refresh()
 
     def exit_idle(self):
-        if self.timer.state.status not in ACTIVE | {"expired_pending"} and not self.initializing:
+        if (
+            self.timer.state.status not in ACTIVE | {"expired_pending"}
+            and not self.initializing
+            and not self.pin_lock_due
+        ):
             QApplication.quit()
 
     def initial_setup(self):

@@ -60,3 +60,19 @@ def test_windows_kernel_single_instance():
         assert third.acquired
     finally:
         third.close()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Requires Windows Task Scheduler")
+def test_task_scheduler_accepts_disabled_inert_definition(tmp_path):
+    sid = win.current_sid()
+    name = f"GameOVER-test-{uuid4().hex}"
+    definition = win.task_xml(sid, Path(sys.executable), "-c pass")
+    definition = definition.replace("<Settings>", "<Settings><Enabled>false</Enabled>")
+    path = tmp_path / "task.xml"
+    path.write_text(definition, encoding="utf-16")
+    win._system_command("schtasks.exe", "/Create", "/TN", name, "/XML", str(path))
+    try:
+        output = win._system_command("schtasks.exe", "/Query", "/TN", name, "/XML")
+        assert output
+    finally:
+        win._system_command("schtasks.exe", "/Delete", "/TN", name, "/F")

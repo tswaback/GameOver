@@ -38,12 +38,21 @@ class Auth:
         return self.store.load_auth()["credential"]
 
     def change(self, credential: dict) -> None:
-        self.store.save_auth({"credential": credential, "failures": 0})
+        self.store.save_auth({"credential": credential, "failures": 0, "lock_pending": False})
+
+    def lock_pending(self) -> bool:
+        return self.store.load_auth().get("lock_pending", False)
+
+    def confirm_lock(self) -> None:
+        record = self.store.load_auth()
+        record["lock_pending"] = False
+        self.store.save_auth(record)
 
     def record_attempt(self, matched: bool) -> bool:
         record = self.store.load_auth()
         record["failures"] = 0 if matched else record["failures"] + 1
+        record["lock_pending"] = record["failures"] >= FAILURE_LIMIT
         self.store.save_auth(record)
-        if record["failures"] >= FAILURE_LIMIT:
+        if record["lock_pending"]:
             self.lock()
         return matched

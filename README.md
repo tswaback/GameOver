@@ -61,7 +61,8 @@ and saved time.
 - At expiry GameOVER saves a pending lock, requests a native lock, and waits
   for Windows lock confirmation. A pending lock survives process termination.
   A confirmed lock lets the parent return to the time-entry window after
-  authenticating with Windows. Applications cannot enforce a deadline while
+  authenticating with Windows. A lock requested after an incorrect fifth PIN
+  is also retried until Windows confirms it. Applications cannot enforce a deadline while
   the computer is off or the GameOVER process is absent. The next launch
   checks the saved deadline immediately.
 - The overlay is topmost on the primary display and follows Qt's DPI scaling.
