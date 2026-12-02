@@ -77,10 +77,9 @@ and saved time.
   A manual launch or the next scheduled trigger restores persisted state if
   the app was stopped. Task Scheduler can retry failures only for invocations
   it owns and when it observes a failure.
-- The supplied MP3 is bundled and played through Windows MCI. This build
-  uses a fallback stopwatch icon. To substitute the intended icon, convert
-  the original `GameOver.png` to a Windows ICO with sizes from 16 to 256
-  pixels, replace `assets/GameOver.ico`, and rebuild.
+- The supplied MP3 is bundled and played through Windows MCI. The Windows
+  executable and app use `assets/GameOver.ico`, a multi-size icon converted
+  from the supplied `assets/GameOver.png` with transparent padding.
 
 ## Build and test
 
